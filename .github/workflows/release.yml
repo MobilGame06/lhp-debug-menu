@@ -1,0 +1,53 @@
+name: Release
+
+# Builds the mod and publishes a GitHub release for every version tag, for example v1.0.0.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read release notes from the changelog
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## $([regex]::Escape($version))\r?\n(.*?)(?=^## |\z)"
+          if ($changelog -notmatch $pattern) { throw "CHANGELOG.md has no section for $version." }
+          $Matches[1].Trim() + "`n`nSee the README for installation." | Set-Content release-notes.md
+
+      - name: Build
+        shell: cmd
+        run: build.cmd
+
+      - name: Check the MCP server
+        run: node --check mcp/server.mjs
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "lhp-debug-menu-$env:GITHUB_REF_NAME"
+          New-Item -ItemType Directory -Force "dist/$name/mcp", "dist/$name/docs" | Out-Null
+          Copy-Item build/d3d9.dll, README.md, CHANGELOG.md "dist/$name"
+          Copy-Item mcp/server.mjs "dist/$name/mcp"
+          Copy-Item docs/TECHNICAL.md, docs/images "dist/$name/docs" -Recurse
+          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content "dist/$name.zip.sha256"
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "lhp-debug-menu-$env:GITHUB_REF_NAME"
+          gh release create $env:GITHUB_REF_NAME "dist/$name.zip" "dist/$name.zip.sha256" `
+            --title "LHP Debug Menu $($env:GITHUB_REF_NAME.TrimStart('v'))" `
+            --notes-file release-notes.md --verify-tag

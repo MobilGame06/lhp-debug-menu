@@ -1,0 +1,14 @@
+/build/
+/dist/
+*.log
+*.dll
+*.exe
+*.obj
+*.lib
+*.exp
+*.pdb
+*.zip
+
+# Local assistant configuration
+/.claude/
+/CLAUDE.md
